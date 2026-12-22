@@ -17,7 +17,15 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .client import PioneerAVRConnectionError, PioneerAVRError
-from .const import DOMAIN, SOUND_MODE_COMMANDS, SOURCE_CODES
+from .const import (
+    CONF_HIDDEN_INPUTS,
+    CONF_INPUT_NAMES,
+    DOMAIN,
+    SELECTABLE_SOURCES,
+    SOUND_MODE_COMMANDS,
+    SOURCES,
+    raw_to_db,
+)
 from .coordinator import PioneerAVRCoordinator, device_info
 
 
@@ -68,7 +76,12 @@ class PioneerAVRMediaPlayer(
     def __init__(self, entry: ConfigEntry, coordinator: PioneerAVRCoordinator) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{entry.entry_id}_main"
-        self._attr_device_info = device_info(entry)
+        self._attr_device_info = device_info(entry, coordinator.model)
+        self._hidden_inputs = set(entry.options.get(CONF_HIDDEN_INPUTS, []))
+        self._input_names: dict[str, str] = {
+            **SOURCES,
+            **entry.options.get(CONF_INPUT_NAMES, {}),
+        }
 
     @property
     def state(self) -> MediaPlayerState | None:
@@ -83,6 +96,13 @@ class PioneerAVRMediaPlayer(
     def volume_level(self) -> float | None:
         """Return normalized receiver volume."""
         return self.coordinator.client.volume_level
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Expose the volume in dB while the receiver is on."""
+        data = self.coordinator.data
+        known = data.power and data.volume_raw is not None
+        return {"volume_db": raw_to_db(data.volume_raw) if known else None}
 
     @property
     def available(self) -> bool:
@@ -101,13 +121,18 @@ class PioneerAVRMediaPlayer(
 
     @property
     def source(self) -> str | None:
-        """Return current receiver input."""
-        return self.coordinator.data.source
+        """Return current receiver input, using its custom name if set."""
+        data = self.coordinator.data
+        return self._input_names.get(data.source_code, data.source)
 
     @property
     def source_list(self) -> list[str]:
         """Return receiver inputs that can be selected directly."""
-        return [name for name, code in SOURCE_CODES.items() if code not in {"46", "47"}]
+        return [
+            self._input_names[code]
+            for code in SELECTABLE_SOURCES
+            if code not in self._hidden_inputs
+        ]
 
     @property
     def sound_mode(self) -> None:
@@ -149,7 +174,12 @@ class PioneerAVRMediaPlayer(
         await self.coordinator.async_request_refresh()
 
     async def async_select_source(self, source: str) -> None:
-        await self._execute(lambda: self.coordinator.client.select_input(source))
+        # Original names keep working so renaming does not break automations.
+        name = next(
+            (SOURCES[code] for code, n in self._input_names.items() if n == source),
+            source,
+        )
+        await self._execute(lambda: self.coordinator.client.select_input(name))
         await self.coordinator.async_request_refresh()
 
     async def async_select_sound_mode(self, sound_mode: str) -> None:

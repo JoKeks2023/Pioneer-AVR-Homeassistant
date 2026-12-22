@@ -39,6 +39,7 @@
         "title": "Pioneer-AVR-Optionen",
         "menu_options": {
           "general": "Allgemein",
+          "inputs": "Eingänge",
           "volume_quiet": "Lautstärke-Assistent"
         }
       },
@@ -51,6 +52,36 @@
         },
         "data_description": {
           "pause_minutes": "So lange gibt der Schalter „Steuerverbindung“ den Receiver frei, damit sich die Pioneer ControlApp verbinden kann."
+        }
+      },
+      "inputs": {
+        "title": "Eingänge (1/2): sichtbare Eingänge",
+        "description": "Wähle die Eingänge, die Home Assistant zur Auswahl anbietet. Ein ausgeblendeter Eingang wird trotzdem angezeigt, solange er aktiv ist.",
+        "data": {
+          "visible_inputs": "Sichtbare Eingänge"
+        }
+      },
+      "input_names": {
+        "title": "Eingänge (2/2): Namen",
+        "description": "Gib Eingängen eigene Namen, zum Beispiel **PlayStation** statt BD. Ein leeres Feld behält den ursprünglichen Namen.",
+        "data": {
+          "input_01": "CD",
+          "input_02": "Tuner",
+          "input_04": "DVD",
+          "input_05": "TV",
+          "input_06": "SAT/CBL",
+          "input_10": "Video",
+          "input_15": "DVR/BDR",
+          "input_17": "iPod/USB",
+          "input_25": "BD",
+          "input_33": "Adapter Port",
+          "input_38": "Internet Radio",
+          "input_41": "Pandora",
+          "input_44": "Media Server",
+          "input_45": "Favorites",
+          "input_46": "AirPlay",
+          "input_47": "DMR",
+          "input_49": "Game"
         }
       },
       "volume_quiet": {
@@ -76,8 +107,10 @@
     },
     "error": {
       "cannot_connect": "Verbindung mit dem Receiver fehlgeschlagen.",
+      "duplicate_input_name": "Jeder Eingang braucht einen anderen Namen. Ein eigener Name darf nicht dem Namen eines anderen Eingangs entsprechen.",
       "invalid_receiver": "Das Gerät hat nicht mit dem Pioneer-AVR-Protokoll geantwortet.",
       "invalid_volume_range": "Der laute Endpunkt muss höher als der leise Endpunkt sein.",
+      "no_visible_inputs": "Wähle mindestens einen Eingang aus.",
       "unknown": "Unerwarteter Fehler. Bitte die Home-Assistant-Protokolle prüfen.",
       "volume_not_reported": "Der Receiver hat seine aktuelle Lautstärke nicht gemeldet."
     }
@@ -180,6 +213,12 @@
       "control_connection": {
         "name": "Steuerverbindung"
       }
+    }
+  },
+  "issues": {
+    "control_port_occupied": {
+      "title": "Steuerverbindung von {name} ist belegt",
+      "description": "{name} lehnt die Verbindung ab. Der Receiver erlaubt nur eine Steuerverbindung, vermutlich ist also ein anderes Programm wie die Pioneer ControlApp verbunden.\n\nSchließe das andere Programm. Home Assistant versucht es automatisch weiter, und diese Meldung verschwindet, sobald die Verbindung steht.\n\nWenn du die ControlApp bewusst nutzen willst, schalte vorher am Gerät die **Steuerverbindung** aus."
     }
   }
 }

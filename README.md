@@ -50,13 +50,16 @@ automatic SSDP discovery, a UI config flow, immediate TCP state updates, and a
 | --- | :---: | --- |
 | Power on and off | ✅ | Powered-off receivers can remain represented as `off` |
 | Volume display | ✅ | Normalized to Home Assistant's `0.0–1.0` range |
+| Volume in dB | ✅ | `volume_db` attribute of the media player (`null` while off) |
 | Volume up and down | ✅ | Native `VU` / `VD` commands, 1–5 dB per press (configurable) |
 | Volume slider / exact volume | ✅ | Reached with confirmed 1 dB steps; at most +10 dB per change |
 | Volume wizard and maximum volume | ✅ | Guided slider range, hard volume limit |
 | Release connection for ControlApp | ✅ | **Control connection** switch, automatic reconnect |
 | Mute and unmute | ✅ | State is queried and confirmed |
 | Current input | ✅ | Receiver-reported source |
-| Input selection | ✅ | Confirmed Pioneer source codes |
+| Input selection | ✅ | Confirmed Pioneer source codes; inputs can be hidden and renamed |
+| Model detection | ✅ | Read from the receiver with `?RGD` |
+| Occupied control port | ✅ | Home Assistant repair issue until the connection succeeds |
 | Listening-mode groups | ✅ | Auto/Direct, Standard/ALC, Advanced Surround |
 | Current listening-mode name | ⚠️ | VSX-827 returns only a generic acknowledgement |
 | Automatic discovery | ✅ | Precise model/manufacturer SSDP match |
@@ -127,7 +130,7 @@ response before it creates the config entry. YAML configuration is not used.
 ## Receiver options and volume wizard
 
 Open **Settings → Devices & services → Pioneer AVR → Configure**. The menu
-offers **General** and **Volume wizard**.
+offers **General**, **Inputs** and **Volume wizard**.
 
 ### General: preserve the powered-off state
 
@@ -149,6 +152,14 @@ switch on the device releases it so Pioneer ControlApp can connect; Home
 Assistant reconnects automatically after the selected time (5–60 minutes,
 default 10) or as soon as you switch it back on or use the receiver from Home
 Assistant. While paused, the media player keeps its last state as assumed.
+
+### Inputs
+
+Choose which inputs Home Assistant offers for selection, then optionally give
+them your own names (for example **PlayStation** instead of BD). An empty field
+keeps the original name. A hidden input is still shown while it is active, and
+`media_player.select_source` keeps accepting the original names, so existing
+automations continue to work after renaming.
 
 ### Volume wizard
 
@@ -231,7 +242,7 @@ all receiver controls work normally.
 | **Invalid handler specified** | Install version `0.1.1` or newer through HACS and restart Home Assistant completely |
 | Receiver is not discovered across routed networks | Expected unless SSDP multicast is relayed; use manual IP configuration |
 | Connection fails while off | Enable Network Standby for power-on, or enable the preserved `off` option |
-| Port `8102` refuses connections | The receiver accepts only one connection: close Pioneer ControlApp, or disable the integration while using other tools |
+| Repair issue **Control connection is occupied**, or port `8102` refuses connections | The receiver accepts only one connection: close Pioneer ControlApp, or disable the integration while using other tools |
 | Power-on fails but other controls work while on | Network Standby is disabled or the network interface sleeps |
 | Home Assistant volume percentage feels wrong | Run the **Volume wizard** under **Configure** |
 | Volume slider stops short of a high target | Intended: one change raises the volume by at most 10 dB; move it again |
@@ -275,6 +286,18 @@ Run guarded state-changing validation:
 python3 scripts/debug_receiver.py 192.0.2.10 --validate
 ```
 
+Find out which speaker, tone, dimmer, sleep-timer and playback commands the
+receiver supports. The VSX-827 cannot report these settings, so the tool asks
+after each command whether it worked and prints a table at the end:
+
+```bash
+python3 scripts/debug_receiver.py 192.0.2.10 --probe-commands
+```
+
+Release the connection first (switch off **Control connection**), and keep the
+volume at -30 dB or lower. Each group states which setting it leaves behind,
+because the previous one cannot be read.
+
 Validation records the initial state, verifies each operation with a fresh
 query, and restores the original power, mute, and selectable input in a
 `finally` block. Keep speakers and connected equipment in a safe state during
@@ -296,6 +319,7 @@ hardware testing.
 | Mute query | `?MUT` | `MUTn` | Implemented |
 | Select input | `nnFN` | `FNnn` | Implemented |
 | Input query | `?FN` | `FNnn` | Implemented |
+| Model query | `?RGD` | `RGD<001><VSX-827/SYXE8  >` | Implemented |
 | Listening-mode groups | `0005SR`, `0010SR`, `0100SR` | Generic `R` | Selection only |
 | Independent Zone 2 | Model dependent | Model dependent | Not available on VSX-827 |
 
@@ -342,8 +366,8 @@ python3 -m compileall custom_components scripts tests
 ```
 
 `tests/` runs without Home Assistant; `tests_ha/` loads the integration into a
-real Home Assistant test instance (setup, connection pause, maximum volume,
-step size, volume wizard).
+real Home Assistant test instance (config flow and discovery, options, offline
+behaviour, repair issue, connection pause, volume, inputs, diagnostics).
 
 The automated suite uses a local fake receiver and covers command encoding,
 fragmented and unsolicited replies, malformed responses, timeouts, serialized

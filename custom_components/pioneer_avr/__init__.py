@@ -53,6 +53,7 @@ async def async_setup_entry(hass: Any, entry: Any) -> bool:
     )
     coordinator = PioneerAVRCoordinator(
         hass,
+        entry,
         client,
         assume_off_when_unavailable=assume_off,
         update_interval=DEFAULT_SCAN_INTERVAL,
@@ -77,7 +78,17 @@ async def _async_reload_entry(hass: Any, entry: Any) -> None:
 
 async def async_unload_entry(hass: Any, entry: Any) -> bool:
     """Unload a Pioneer AVR config entry."""
+    from .coordinator import clear_port_issue
+
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
     await entry.runtime_data.coordinator.async_shutdown()
+    clear_port_issue(hass, entry)
     return True
+
+
+async def async_remove_entry(hass: Any, entry: Any) -> None:
+    """Clean up after an entry that may never have finished its setup."""
+    from .coordinator import clear_port_issue
+
+    clear_port_issue(hass, entry)

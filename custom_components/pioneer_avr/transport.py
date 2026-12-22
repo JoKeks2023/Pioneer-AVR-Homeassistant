@@ -23,6 +23,10 @@ class TransportError(ConnectionError):
     """Base transport error."""
 
 
+class TransportRefused(TransportError):
+    """The receiver refused the connection: its only slot is taken."""
+
+
 class TransportTimeout(TransportError):
     """The receiver did not answer in time."""
 
@@ -70,7 +74,7 @@ class PioneerTCPTransport:
                 asyncio.open_connection(self.host, self.port), self.timeout
             )
         except ConnectionRefusedError as err:
-            raise TransportError(
+            raise TransportRefused(
                 f"{self.host}:{self.port} refused the connection; the receiver "
                 "accepts only one control connection, so another client (e.g. "
                 "Pioneer ControlApp) may be connected"
@@ -118,7 +122,9 @@ class PioneerTCPTransport:
                 await self.disconnect()
                 raise TransportError("failed to send receiver command") from err
 
-    async def request(self, command: str, expected_prefix: str) -> str:
+    async def request(
+        self, command: str, expected_prefix: str, reply_timeout: float | None = None
+    ) -> str:
         """Send a command and wait for the matching response."""
         async with self._command_lock:
             await self._ensure_connected()
@@ -129,7 +135,7 @@ class PioneerTCPTransport:
             self._writer.write(encode_command(command))
             try:
                 await asyncio.wait_for(self._writer.drain(), self.timeout)
-                return await asyncio.wait_for(future, self.timeout)
+                return await asyncio.wait_for(future, reply_timeout or self.timeout)
             except TimeoutError as err:
                 if self._pending is not None and self._pending[1] is future:
                     self._pending = None

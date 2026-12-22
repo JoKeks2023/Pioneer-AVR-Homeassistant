@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
@@ -98,6 +99,12 @@ def parse_response(raw: str) -> ParsedResponse:
         return ParsedResponse(ResponseKind.SOURCE, value, line)
 
     return ParsedResponse(ResponseKind.UNKNOWN, None, line)
+
+
+def parse_model(raw: str) -> str | None:
+    """Return the model from a reply such as ``RGD<001><VSX-827/SYXE8  >``."""
+    match = re.fullmatch(r"RGD<[^>]*><([^>]*)>", raw.strip())
+    return (match[1].strip() or None) if match else None
 
 
 def apply_response(state: ReceiverState, response: ParsedResponse) -> ReceiverState:

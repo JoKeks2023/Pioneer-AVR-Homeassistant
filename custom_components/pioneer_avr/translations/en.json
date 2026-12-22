@@ -39,6 +39,7 @@
         "title": "Pioneer AVR options",
         "menu_options": {
           "general": "General",
+          "inputs": "Inputs",
           "volume_quiet": "Volume wizard"
         }
       },
@@ -51,6 +52,36 @@
         },
         "data_description": {
           "pause_minutes": "How long the \"Control connection\" switch releases the receiver so Pioneer ControlApp can connect."
+        }
+      },
+      "inputs": {
+        "title": "Inputs (1/2): visible inputs",
+        "description": "Choose the inputs Home Assistant offers for selection. A hidden input is still shown while it is active.",
+        "data": {
+          "visible_inputs": "Visible inputs"
+        }
+      },
+      "input_names": {
+        "title": "Inputs (2/2): names",
+        "description": "Give inputs your own names, for example **PlayStation** instead of BD. Leave a field empty to keep the original name.",
+        "data": {
+          "input_01": "CD",
+          "input_02": "Tuner",
+          "input_04": "DVD",
+          "input_05": "TV",
+          "input_06": "SAT/CBL",
+          "input_10": "Video",
+          "input_15": "DVR/BDR",
+          "input_17": "iPod/USB",
+          "input_25": "BD",
+          "input_33": "Adapter Port",
+          "input_38": "Internet Radio",
+          "input_41": "Pandora",
+          "input_44": "Media Server",
+          "input_45": "Favorites",
+          "input_46": "AirPlay",
+          "input_47": "DMR",
+          "input_49": "Game"
         }
       },
       "volume_quiet": {
@@ -76,8 +107,10 @@
     },
     "error": {
       "cannot_connect": "Failed to connect to the receiver.",
+      "duplicate_input_name": "Every input needs a different name. A custom name must not match another input's name.",
       "invalid_receiver": "The device did not answer with the Pioneer AVR protocol.",
       "invalid_volume_range": "The loud endpoint must be higher than the quiet endpoint.",
+      "no_visible_inputs": "Select at least one input.",
       "unknown": "Unexpected error. Check the Home Assistant logs.",
       "volume_not_reported": "The receiver did not report its current volume."
     }
@@ -180,6 +213,12 @@
       "control_connection": {
         "name": "Control connection"
       }
+    }
+  },
+  "issues": {
+    "control_port_occupied": {
+      "title": "Control connection of {name} is occupied",
+      "description": "{name} refuses the connection. The receiver accepts only one control connection, so another client such as Pioneer ControlApp is probably connected.\n\nClose the other client. Home Assistant retries automatically, and this message disappears once it is connected.\n\nTo use ControlApp on purpose, switch off **Control connection** on the device first."
     }
   }
 }

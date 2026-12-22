@@ -18,6 +18,7 @@ async def async_get_config_entry_diagnostics(
     state = runtime.coordinator.data
     return {
         "entry": async_redact_data(dict(entry.data), {CONF_HOST}),
+        "model": runtime.coordinator.model,
         "connected": runtime.client.connected,
         "assumed_off": runtime.coordinator.assumed_off,
         "assume_off_when_unavailable": (
