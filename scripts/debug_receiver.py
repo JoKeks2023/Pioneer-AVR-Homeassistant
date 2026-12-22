@@ -7,6 +7,8 @@ import argparse
 import asyncio
 import sys
 import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
@@ -152,6 +154,136 @@ async def _probe_volume(client: PioneerAVRClient) -> None:
         print(f"Restored volume raw={await _volume(client)} (start {original})")
 
 
+# Louder than this (-30 dB), switching speakers could be unpleasant.
+PROBE_COMMANDS_MAX_VOLUME = 101
+
+
+@dataclass(frozen=True)
+class CommandGroup:
+    """Set-only commands whose effect only the operator can see or hear."""
+
+    title: str
+    notice: str
+    steps: tuple[tuple[str, str], ...]
+    restore: tuple[str, ...]
+
+
+# Codes from the 2012 Pioneer command set. Tone values count down: 00 = +6 dB,
+# 06 = 0 dB, 12 = -6 dB; the probe only lowers them.
+COMMAND_GROUPS = (
+    CommandGroup(
+        "Speakers",
+        "Play music first. Ends with speakers A on, B off.",
+        (
+            ("2SPK", "only speakers B play (silence if none are connected)"),
+            ("3SPK", "speakers A and B play"),
+            ("0SPK", "all speakers are silent"),
+            ("1SPK", "only speakers A play"),
+        ),
+        ("1SPK",),
+    ),
+    CommandGroup(
+        "Tone",
+        "Play music first. Ends with tone control on, bass and treble at 0 dB; "
+        "note your own settings beforehand.",
+        (
+            ("1TO", "tone control is on"),
+            ("09BA", "bass is at -3 dB"),
+            ("09TR", "treble is at -3 dB"),
+        ),
+        ("06BA", "06TR"),
+    ),
+    CommandGroup(
+        "Display dimmer",
+        "Watch the front display. Ends with the brightest setting.",
+        (
+            ("1SAA", "display is a little darker"),
+            ("2SAA", "display is dark"),
+            ("3SAA", "display is off or at its darkest"),
+            ("0SAA", "display is at its brightest"),
+        ),
+        ("0SAA",),
+    ),
+    CommandGroup(
+        "Sleep timer",
+        "Watch the front display. Ends with the sleep timer off.",
+        (
+            ("030SAB", "sleep timer shows 30 minutes"),
+            ("000SAB", "sleep timer is off"),
+        ),
+        ("000SAB",),
+    ),
+    CommandGroup(
+        "Network playback",
+        "Select Internet Radio, Media Server or iPod/USB and start playback first.",
+        (
+            ("11NW", "playback is paused"),
+            ("10NW", "playback continues"),
+            ("13NW", "next track plays"),
+            ("12NW", "previous track or start of the track plays"),
+            ("20NW", "playback has stopped"),
+        ),
+        (),
+    ),
+)
+
+
+async def _ask(prompt: str) -> str:
+    try:
+        answer = await asyncio.to_thread(input, prompt)
+    except EOFError:
+        return "q"
+    return answer.strip().lower()[:1]
+
+
+async def _probe_commands(
+    client: PioneerAVRClient, ask: Callable[[str], Awaitable[str]] = _ask
+) -> list[tuple[str, str, str, str]]:
+    """Send set-only commands and let the operator confirm each effect."""
+    state = await client.query_state()
+    if state.power is not True:
+        raise PioneerAVRError("switch the receiver on before probing commands")
+    if state.volume_raw is None or state.volume_raw > PROBE_COMMANDS_MAX_VOLUME:
+        raise PioneerAVRError("turn the volume down to -30 dB or less first")
+    transport = client._transport  # noqa: SLF001 - debugging tool
+    results: list[tuple[str, str, str, str]] = []
+    print("Answers: y = yes, n = no, anything else = unsure, q = quit")
+    for group in COMMAND_GROUPS:
+        print(f"\n{group.title}: {group.notice}")
+        answer = await ask("Test this group? [y/n/q] ")
+        if answer == "q":
+            break
+        if answer != "y":
+            continue
+        try:
+            for command, effect in group.steps:
+                lines: list[str] = []
+                remove = client.add_raw_listener(lines.append)
+                try:
+                    await transport.send(command)
+                    await asyncio.sleep(1)
+                finally:
+                    remove()
+                answer = await ask(f"{command}: {effect}? [y/n/?/q] ")
+                if answer == "q":
+                    break
+                verdict = {"y": "yes", "n": "no"}.get(answer, "unsure")
+                replies = ", ".join(lines) or "none"
+                results.append((command, effect, replies, verdict))
+        finally:
+            for command in group.restore:
+                await transport.send(command)
+                await asyncio.sleep(0.1)
+        if answer == "q":
+            break
+    if results:
+        print("\n| Command | Expected effect | Replies | Works |")
+        print("| --- | --- | --- | --- |")
+        for row in results:
+            print("| " + " | ".join(row) + " |")
+    return results
+
+
 async def _run(args: argparse.Namespace) -> int:
     client = PioneerAVRClient(args.host, args.port, args.timeout)
     try:
@@ -167,6 +299,8 @@ async def _run(args: argparse.Namespace) -> int:
             await _guarded_validate(client)
         if args.probe_volume:
             await _probe_volume(client)
+        if args.probe_commands:
+            await _probe_commands(client)
     except PioneerAVRError as err:
         print(f"Error: {type(err).__name__}: {err}", file=sys.stderr)
         return 1
@@ -197,8 +331,20 @@ def main() -> int:
         action="store_true",
         help="Measure VU/VD/VL behaviour (max +3 dB) and restore the volume",
     )
+    parser.add_argument(
+        "--probe-commands",
+        action="store_true",
+        help="Try speaker, tone, dimmer, sleep and playback commands, asking "
+        "after each whether it worked",
+    )
     args = parser.parse_args()
-    if not (args.command or args.query or args.validate or args.probe_volume):
+    if not (
+        args.command
+        or args.query
+        or args.validate
+        or args.probe_volume
+        or args.probe_commands
+    ):
         args.query = True
     return asyncio.run(_run(args))
 
