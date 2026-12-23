@@ -10,9 +10,11 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.helpers.selector import (
+    SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
+    TextSelector,
 )
 
 if TYPE_CHECKING:
@@ -26,6 +28,8 @@ from .client import (
 )
 from .const import (
     CONF_ASSUME_OFF_WHEN_UNAVAILABLE,
+    CONF_HIDDEN_INPUTS,
+    CONF_INPUT_NAMES,
     CONF_MAX_VOLUME_RAW,
     CONF_PAUSE_MINUTES,
     CONF_VOLUME_MAX_RAW,
@@ -40,6 +44,8 @@ from .const import (
     DOMAIN,
     MAX_VOLUME_NONE,
     PAUSE_MINUTES_CHOICES,
+    SELECTABLE_SOURCES,
+    SOURCES,
     VOLUME_STEP_DB_CHOICES,
     db_to_raw,
     max_volume_option,
@@ -47,6 +53,9 @@ from .const import (
     parse_max_volume_option,
     raw_to_db,
 )
+
+# Form field only; the entry stores the hidden inputs instead.
+CONF_VISIBLE_INPUTS = "visible_inputs"
 
 
 async def _async_query_state(host: str, port: int) -> ReceiverState:
@@ -246,6 +255,13 @@ def _dropdown(options: list[str], translation_key: str) -> SelectSelector:
     )
 
 
+def _input_label(code: str, names: dict[str, str]) -> str:
+    """Show the original name, plus the custom one if there is one."""
+    if custom := names.get(code):
+        return f"{custom} ({SOURCES[code]})"
+    return SOURCES[code]
+
+
 def _format_db(raw: int | None) -> str:
     if raw is None:
         return "?"
@@ -253,18 +269,19 @@ def _format_db(raw: int | None) -> str:
 
 
 class PioneerAVROptionsFlow(config_entries.OptionsFlow):
-    """Options menu: general settings and the volume wizard."""
+    """Options menu: general settings, inputs and the volume wizard."""
 
     def __init__(self) -> None:
         self._quiet_raw: int | None = None
         self._loud_raw: int | None = None
+        self._hidden_inputs: list[str] = []
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.ConfigFlowResult:
         """Show the options menu."""
         return self.async_show_menu(
-            step_id="init", menu_options=["general", "volume_quiet"]
+            step_id="init", menu_options=["general", "inputs", "volume_quiet"]
         )
 
     async def async_step_general(
@@ -303,6 +320,89 @@ class PioneerAVROptionsFlow(config_entries.OptionsFlow):
                     ),
                 }
             ),
+        )
+
+    async def async_step_inputs(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Inputs 1/2: choose which inputs are offered for selection."""
+        errors: dict[str, str] = {}
+        hidden = self.config_entry.options.get(CONF_HIDDEN_INPUTS, [])
+        visible = [code for code in SELECTABLE_SOURCES if code not in hidden]
+        if user_input is not None:
+            visible = user_input[CONF_VISIBLE_INPUTS]
+            if visible:
+                self._hidden_inputs = [
+                    code for code in SELECTABLE_SOURCES if code not in visible
+                ]
+                return await self.async_step_input_names()
+            errors["base"] = "no_visible_inputs"
+        names = self.config_entry.options.get(CONF_INPUT_NAMES, {})
+        return self.async_show_form(
+            step_id="inputs",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_VISIBLE_INPUTS, default=visible): SelectSelector(
+                        SelectSelectorConfig(
+                            options=[
+                                SelectOptionDict(
+                                    value=code, label=_input_label(code, names)
+                                )
+                                for code in SELECTABLE_SOURCES
+                            ],
+                            multiple=True,
+                            mode=SelectSelectorMode.LIST,
+                        )
+                    )
+                }
+            ),
+            errors=errors,
+        )
+
+    async def async_step_input_names(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Inputs 2/2: optional custom names; empty keeps the original."""
+        errors: dict[str, str] = {}
+        options = self.config_entry.options
+        saved: dict[str, str] = options.get(CONF_INPUT_NAMES, {})
+        shown = [code for code in SOURCES if code not in self._hidden_inputs]
+        suggested = saved
+        if user_input is not None:
+            entered = {
+                code: name
+                for code in shown
+                if (name := user_input.get(f"input_{code}", "").strip())
+                and name != SOURCES[code]
+            }
+            # Hidden inputs are not on the form; keep their names.
+            names = {
+                **{c: n for c, n in saved.items() if c in self._hidden_inputs},
+                **entered,
+            }
+            effective = [n.casefold() for n in {**SOURCES, **names}.values()]
+            if len(set(effective)) == len(effective):
+                return self.async_create_entry(
+                    data={
+                        **options,
+                        CONF_HIDDEN_INPUTS: self._hidden_inputs,
+                        CONF_INPUT_NAMES: names,
+                    }
+                )
+            errors["base"] = "duplicate_input_name"
+            suggested = entered
+        return self.async_show_form(
+            step_id="input_names",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional(
+                        f"input_{code}",
+                        description={"suggested_value": suggested.get(code, "")},
+                    ): TextSelector()
+                    for code in shown
+                }
+            ),
+            errors=errors,
         )
 
     async def async_step_volume_quiet(

@@ -11,6 +11,8 @@ CONF_VOLUME_MIN_RAW = "volume_min_raw"
 CONF_MAX_VOLUME_RAW = "max_volume_raw"
 CONF_PAUSE_MINUTES = "pause_minutes"
 CONF_VOLUME_STEP_DB = "volume_step_db"
+CONF_HIDDEN_INPUTS = "hidden_inputs"
+CONF_INPUT_NAMES = "input_names"
 
 DEFAULT_NAME = "Pioneer VSX-827"
 DEFAULT_PORT = 8102
@@ -87,6 +89,10 @@ SOURCES: dict[str, str] = {
 }
 
 SOURCE_CODES = {name: code for code, name in SOURCES.items()}
+
+# Reported as the active input, but not selectable with an FN command.
+REPORT_ONLY_SOURCES = frozenset({"46", "47"})
+SELECTABLE_SOURCES = [code for code in SOURCES if code not in REPORT_ONLY_SOURCES]
 
 # VSX-827 ControlApp/2012 protocol listening-mode button groups. These select
 # or cycle a group; the receiver does not report the current mode via TCP.

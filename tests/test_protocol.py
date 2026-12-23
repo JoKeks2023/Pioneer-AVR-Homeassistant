@@ -10,6 +10,7 @@ from custom_components.pioneer_avr.protocol import (
     ResponseKind,
     apply_response,
     encode_command,
+    parse_model,
     parse_response,
     source_command,
 )
@@ -55,3 +56,9 @@ def test_invalid_responses(raw: str) -> None:
 def test_command_encoding_and_builders() -> None:
     assert encode_command("?PWR") == b"?PWR\r"
     assert source_command("05") == "05FN"
+
+
+def test_parse_model() -> None:
+    assert parse_model("RGD<001><VSX-827/SYXE8  >") == "VSX-827/SYXE8"
+    assert parse_model("RGD<001><  >") is None
+    assert parse_model("R") is None

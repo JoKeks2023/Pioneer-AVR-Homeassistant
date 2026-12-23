@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 
-import pytest
 from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -20,34 +19,19 @@ MP = "media_player.pioneer_vsx_827"
 SWITCH = "switch.pioneer_vsx_827_control_connection"
 
 
-@pytest.fixture(autouse=True)
-def fast_volume(monkeypatch):  # noqa: ANN001
-    from custom_components.pioneer_avr.client import PioneerAVRClient
-
-    monkeypatch.setattr(PioneerAVRClient, "VOLUME_SETTLE", 0.05)
-
-
-async def _setup(hass: HomeAssistant, entry) -> None:  # noqa: ANN001
-    # SSDP discovery is irrelevant here; mark the dependency as loaded.
-    hass.config.components.add("ssdp")
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-
-
 async def test_setup_creates_receiver_and_connection_switch(
-    hass: HomeAssistant, receiver, make_entry
+    hass: HomeAssistant, receiver, make_entry, setup_entry
 ) -> None:
-    await _setup(hass, make_entry())
+    await setup_entry(make_entry())
     assert hass.states.get(MP).state == STATE_ON
     assert hass.states.get(SWITCH).state == STATE_ON
     assert receiver.active == 1
 
 
 async def test_pause_releases_the_only_connection_and_resumes(
-    hass: HomeAssistant, receiver, make_entry
+    hass: HomeAssistant, receiver, make_entry, setup_entry
 ) -> None:
-    await _setup(hass, make_entry())
+    await setup_entry(make_entry())
 
     await hass.services.async_call(
         "switch", "turn_off", {"entity_id": SWITCH}, blocking=True
@@ -71,9 +55,9 @@ async def test_pause_releases_the_only_connection_and_resumes(
 
 
 async def test_command_while_paused_resumes_connection(
-    hass: HomeAssistant, receiver, make_entry
+    hass: HomeAssistant, receiver, make_entry, setup_entry
 ) -> None:
-    await _setup(hass, make_entry())
+    await setup_entry(make_entry())
     await hass.services.async_call(
         "switch", "turn_off", {"entity_id": SWITCH}, blocking=True
     )
@@ -85,9 +69,9 @@ async def test_command_while_paused_resumes_connection(
 
 
 async def test_slider_respects_maximum_volume(
-    hass: HomeAssistant, receiver, make_entry
+    hass: HomeAssistant, receiver, make_entry, setup_entry
 ) -> None:
-    await _setup(hass, make_entry(**{CONF_MAX_VOLUME_RAW: 91}))
+    await setup_entry(make_entry(**{CONF_MAX_VOLUME_RAW: 91}))
     await hass.services.async_call(
         "media_player",
         "volume_set",
@@ -101,8 +85,10 @@ async def test_slider_respects_maximum_volume(
     assert receiver.volume == 91
 
 
-async def test_volume_step_size(hass: HomeAssistant, receiver, make_entry) -> None:
-    await _setup(hass, make_entry(**{CONF_VOLUME_STEP_DB: 3}))
+async def test_volume_step_size(
+    hass: HomeAssistant, receiver, make_entry, setup_entry
+) -> None:
+    await setup_entry(make_entry(**{CONF_VOLUME_STEP_DB: 3}))
     await hass.services.async_call(
         "media_player", "volume_up", {"entity_id": MP}, blocking=True
     )
@@ -113,9 +99,11 @@ async def test_volume_step_size(hass: HomeAssistant, receiver, make_entry) -> No
     assert receiver.volume == 85
 
 
-async def test_volume_wizard(hass: HomeAssistant, receiver, make_entry) -> None:
+async def test_volume_wizard(
+    hass: HomeAssistant, receiver, make_entry, setup_entry
+) -> None:
     entry = make_entry()
-    await _setup(hass, entry)
+    await setup_entry(entry)
 
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.MENU
@@ -148,10 +136,10 @@ async def test_volume_wizard(hass: HomeAssistant, receiver, make_entry) -> None:
 
 
 async def test_wizard_rejects_loud_below_quiet(
-    hass: HomeAssistant, receiver, make_entry
+    hass: HomeAssistant, receiver, make_entry, setup_entry
 ) -> None:
     entry = make_entry()
-    await _setup(hass, entry)
+    await setup_entry(entry)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "volume_quiet"}
@@ -162,9 +150,11 @@ async def test_wizard_rejects_loud_below_quiet(
     assert result["errors"] == {"base": "invalid_volume_range"}
 
 
-async def test_general_options(hass: HomeAssistant, receiver, make_entry) -> None:
+async def test_general_options(
+    hass: HomeAssistant, receiver, make_entry, setup_entry
+) -> None:
     entry = make_entry()
-    await _setup(hass, entry)
+    await setup_entry(entry)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "general"}

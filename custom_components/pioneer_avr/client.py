@@ -8,6 +8,7 @@ import logging
 from collections.abc import Callable
 
 from .const import (
+    REPORT_ONLY_SOURCES,
     SOUND_MODE_COMMANDS,
     SOURCE_CODES,
     SOURCES,
@@ -19,10 +20,16 @@ from .protocol import (
     ReceiverState,
     ResponseKind,
     apply_response,
+    parse_model,
     parse_response,
     source_command,
 )
-from .transport import PioneerTCPTransport, TransportError, TransportTimeout
+from .transport import (
+    PioneerTCPTransport,
+    TransportError,
+    TransportRefused,
+    TransportTimeout,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -35,8 +42,19 @@ class PioneerAVRConnectionError(PioneerAVRError):
     """The receiver could not be reached."""
 
 
+class PioneerAVRConnectionRefusedError(PioneerAVRConnectionError):
+    """The control port is occupied by another client."""
+
+
 class PioneerAVRProtocolError(PioneerAVRError):
     """The endpoint did not speak the expected protocol."""
+
+
+def _connection_error(err: TransportError) -> PioneerAVRConnectionError:
+    """Translate a transport error, keeping an occupied port recognizable."""
+    if isinstance(err, TransportRefused):
+        return PioneerAVRConnectionRefusedError(str(err))
+    return PioneerAVRConnectionError(str(err))
 
 
 class PioneerAVRClient:
@@ -58,6 +76,7 @@ class PioneerAVRClient:
     # Never raise the volume by more than 10 dB in one set_volume call.
     VOLUME_MAX_RAISE_STEPS = 10
     POWER_ON_SETTLE = 1.5
+    MODEL_TIMEOUT = 1.0
 
     def __init__(
         self,
@@ -142,7 +161,7 @@ class PioneerAVRClient:
         try:
             await self._transport.connect()
         except TransportError as err:
-            raise PioneerAVRConnectionError(str(err)) from err
+            raise _connection_error(err) from err
 
     async def disconnect(self) -> None:
         """Disconnect from the receiver."""
@@ -173,10 +192,21 @@ class PioneerAVRClient:
                     ) from err
                 _LOGGER.debug("Receiver did not answer optional %s query", prefix)
             except TransportError as err:
-                raise PioneerAVRConnectionError(str(err)) from err
+                raise _connection_error(err) from err
         if not power_seen:
             raise PioneerAVRProtocolError("no Pioneer power response received")
         return self._state
+
+    async def query_model(self) -> str | None:
+        """Return the reported model, or None if the receiver does not tell."""
+        await self.connect()
+        try:
+            response = await self._transport.request("?RGD", "RGD", self.MODEL_TIMEOUT)
+        except TransportTimeout:
+            return None
+        except TransportError as err:
+            raise _connection_error(err) from err
+        return parse_model(response)
 
     async def set_power(self, power: bool) -> None:
         """Set main-zone power.
@@ -202,7 +232,7 @@ class PioneerAVRClient:
                 await self._transport.disconnect()
                 continue
             except TransportError as err:
-                raise PioneerAVRConnectionError(str(err)) from err
+                raise _connection_error(err) from err
             self._handle_response(response)
             if self._state.power is True:
                 return
@@ -285,7 +315,7 @@ class PioneerAVRClient:
         try:
             response = await self._transport.request("?VOL", "VOL")
         except TransportError as err:
-            raise PioneerAVRConnectionError(str(err)) from err
+            raise _connection_error(err) from err
         self._handle_response(response)
         if self._state.power is False:
             raise PioneerAVRProtocolError("receiver is off")
@@ -308,7 +338,7 @@ class PioneerAVRClient:
         except KeyError as err:
             raise PioneerAVRProtocolError(f"unknown source: {source}") from err
         # AirPlay and DMR are status values but cannot be selected directly.
-        if code in {"46", "47"}:
+        if code in REPORT_ONLY_SOURCES:
             raise PioneerAVRProtocolError(f"source cannot be selected: {source}")
         await self._send_and_confirm(
             source_command(code),
@@ -332,7 +362,7 @@ class PioneerAVRClient:
         try:
             return await self._transport.request(command, expected_prefix)
         except TransportError as err:
-            raise PioneerAVRConnectionError(str(err)) from err
+            raise _connection_error(err) from err
 
     async def _send(self, command: str) -> None:
         await self.connect()
@@ -341,7 +371,7 @@ class PioneerAVRClient:
             # Pioneer specifies a 100 ms inter-command delay for the 2012 API.
             await asyncio.sleep(0.1)
         except TransportError as err:
-            raise PioneerAVRConnectionError(str(err)) from err
+            raise _connection_error(err) from err
 
     async def _send_and_confirm(
         self,
@@ -380,6 +410,7 @@ class PioneerAVRClient:
 __all__ = [
     "PioneerAVRClient",
     "PioneerAVRConnectionError",
+    "PioneerAVRConnectionRefusedError",
     "PioneerAVRError",
     "PioneerAVRProtocolError",
     "ReceiverState",
